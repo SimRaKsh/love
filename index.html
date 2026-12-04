@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ꯑꯩ ꯅꯪꯕꯨ ꯅꯨꯡꯁꯤ ❤️</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Meetei+Mayek:wght@400;700&display=swap" rel="stylesheet">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; overflow: hidden; }
+canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="love"></canvas>
+
+<script>
+const canvas = document.getElementById("love");
+const ctx = canvas.getContext("2d");
+
+const MAIN = "ꯑꯩ ꯅꯪꯕꯨ ꯅꯨꯡꯁꯤ";
+
+const DURATION = 11000;  // time to build the whole heart (ms)
+const FADE = 450;        // fade-in time of each word (ms)
+const ROW = 19;          // gap between rows
+const W = 600, H = 560;  // design size
+
+let words = [];
+let startTime = null;
+let view = { w: 0, h: 0, dpr: 1, scale: 1 };
+
+// Heart outline as a polygon
+const heart = [];
+for (let i = 0; i < 600; i++) {
+    const t = (i / 600) * Math.PI * 2;
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t)
+            - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    heart.push({ x: x * 18, y: -y * 18 - 45 });
+}
+
+// Horizontal spans that lie inside the heart at height y
+function spansAt(y) {
+    const xs = [];
+    for (let i = 0; i < heart.length; i++) {
+        const a = heart[i], b = heart[(i + 1) % heart.length];
+        if ((a.y > y) !== (b.y > y)) {
+            xs.push(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+        }
+    }
+    xs.sort((m, n) => m - n);
+    const spans = [];
+    for (let i = 0; i + 1 < xs.length; i += 2) spans.push([xs[i], xs[i + 1]]);
+    return spans;
+}
+
+// Spans where the full height of a text row fits
+function rowSpans(y) {
+    const result = [];
+    for (const a of spansAt(y - 5)) {
+        for (const b of spansAt(y + 5)) {
+            const left = Math.max(a[0], b[0]);
+            const right = Math.min(a[1], b[1]);
+            if (right - left > 20) result.push([left, right]);
+        }
+    }
+    return result;
+}
+
+// Fixed random seed, so the layout looks the same every time
+let seed = 7;
+function random() {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+}
+
+const fontFor = size =>
+    `bold ${size}px "Noto Sans Meetei Mayek", Arial, sans-serif`;
+
+function measure(text, size) {
+    ctx.font = fontFor(size);
+    return ctx.measureText(text).width;
+}
+
+function buildLayout() {
+    seed = 7;
+    words = [];
+    for (let y = -255; y <= 250; y += ROW) {
+        for (const [left, right] of rowSpans(y)) {
+            const span = right - left;
+            const line = [];
+            let used = 0;
+
+            // Add phrases of mixed sizes until the row is full
+            while (true) {
+                let size = 9 + Math.floor(random() * 5);
+                const gap = line.length ? 6 : 0;
+                let width = measure(MAIN, size);
+
+                while (used + gap + width > span && size > 7) {
+                    size--;
+                    width = measure(MAIN, size);
+                }
+                if (used + gap + width > span) break;
+
+                line.push({ text: MAIN, size, width });
+                used += gap + width;
+            }
+
+            // Enlarge the row slightly to close any leftover space
+            if (line.length) {
+                const gaps = 6 * (line.length - 1);
+                const grow = Math.min((span - gaps) / (used - gaps), 1.3);
+                for (const word of line) {
+                    word.size *= grow;
+                    word.width = measure(MAIN, word.size);
+                }
+            }
+
+            // Small rows near the tip: shrink the main phrase to fit
+            if (!line.length) {
+                const size = Math.floor(10 * span / measure(MAIN, 10));
+                if (size >= 5) {
+                    line.push({ text: MAIN, size, width: measure(MAIN, size) });
+                }
+            }
+            if (!line.length) continue;
+
+            // Spread words evenly so the edges form a clean heart
+            const total = line.reduce((s, w) => s + w.width, 0);
+            const space = line.length > 1 ? (span - total) / (line.length - 1) : 0;
+            let x = line.length > 1 ? left : left + (span - total) / 2;
+
+            for (const word of line) {
+                words.push({ ...word, x: x + word.width / 2, y });
+                x += word.width + space;
+            }
+        }
+    }
+
+    setOrder();
+}
+
+// Is the point inside the heart?
+const insideHeart = (x, y) => spansAt(y).some(s => x >= s[0] && x <= s[1]);
+
+// 1) Outline: from top right, around the heart, to top left
+// 2) Inside: row by row from the top, right to left
+function setOrder() {
+    const isEdge = w => {
+        const half = w.width / 2;
+        return !insideHeart(w.x, w.y - 22) ||
+               !insideHeart(w.x + half + 14, w.y) ||
+               !insideHeart(w.x - half - 14, w.y);
+    };
+    const angle = w =>
+        (Math.atan2(w.x, -(w.y + 45)) + Math.PI * 2) % (Math.PI * 2);
+
+    const edge = words.filter(isEdge).sort((a, b) => angle(a) - angle(b));
+    const fill = words.filter(w => !isEdge(w))
+        .sort((a, b) => a.y - b.y || b.x - a.x);
+
+    const total = DURATION - FADE;
+    const split = total * 0.45;
+    edge.forEach((w, i) => w.delay = (i / edge.length) * split);
+    fill.forEach((w, i) => w.delay = split + (i / fill.length) * (total - split));
+
+    words.forEach(w => w.sprite = makeSprite(w));
+}
+
+// Draw each glowing word once (keeps the animation smooth on phones)
+function makeSprite(w) {
+    const res = Math.max(1, view.scale * view.dpr);
+    const pad = 14;
+    const sw = w.width + pad * 2, sh = w.size * 1.8 + pad * 2;
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(sw * res);
+    c.height = Math.ceil(sh * res);
+    const g = c.getContext("2d");
+    g.scale(res, res);
+    g.font = fontFor(w.size);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = "#ff4d4d";
+    g.shadowColor = "#ff1744";
+    g.shadowBlur = 8 * res;
+    g.fillText(w.text, sw / 2, sh / 2);
+    return { c, sw, sh };
+}
+
+function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const dpr = window.devicePixelRatio || 1;
+    view = { w, h, dpr, scale: Math.min(w * 0.96 / W, h * 0.9 / H) };
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    buildLayout();
+}
+
+const ease = t => 1 - Math.pow(1 - t, 3);
+
+function animate(timestamp) {
+    if (startTime === null) startTime = timestamp;
+    const elapsed = timestamp - startTime;
+
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.clearRect(0, 0, view.w, view.h);
+
+    ctx.translate(view.w / 2, view.h / 2);
+    ctx.scale(view.scale, view.scale);
+
+    for (const w of words) {
+        const t = Math.min(Math.max((elapsed - w.delay) / FADE, 0), 1);
+        if (t === 0) continue;
+        const k = ease(t);
+        const zoom = 1 + (1 - k) * 0.6;  // pops in from slightly bigger
+        const sw = w.sprite.sw * zoom, sh = w.sprite.sh * zoom;
+        ctx.globalAlpha = k;
+        ctx.drawImage(w.sprite.c, w.x - sw / 2, w.y - sh / 2, sw, sh);
+    }
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(animate);
+}
+
+window.addEventListener("resize", () => { resize(); startTime = null; });
+canvas.addEventListener("click", () => startTime = null);  // tap to replay
+
+// Make sure the Meetei Mayek font is loaded before measuring text
+Promise.race([
+    document.fonts.load(fontFor(14), MAIN),
+    new Promise(done => setTimeout(done, 3000))
+]).catch(() => {}).then(() => {
+    resize();
+    requestAnimationFrame(animate);
+});
+</script>
+</body>
+</html>
